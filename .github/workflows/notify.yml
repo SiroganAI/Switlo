@@ -18,8 +18,9 @@ jobs:
       - name: Перевірити графік
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
-          TG_CHAT: ${{ secrets.TG_CHAT }}
-          QUEUE: '4.2'
+          # один рядок на канал: черга і публічне ім'я каналу
+          CHANNELS: |
+            4.2 @Push_Svitlo
           SOURCE: https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Vinnytsiaoblenerho.json
           TEST: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
@@ -28,10 +29,10 @@ jobs:
 
           kyiv = zoneinfo.ZoneInfo('Europe/Kyiv')
           token = os.environ.get('TG_TOKEN', '').strip()
-          chat = os.environ.get('TG_CHAT', '').strip()
-          if not token or not chat:
-              raise SystemExit('Немає секрету TG_TOKEN або TG_CHAT')
-          queue = os.environ['QUEUE']
+          if not token:
+              raise SystemExit('Немає секрету TG_TOKEN')
+          channels = [line.split() for line in os.environ['CHANNELS'].splitlines()
+                      if line.strip() and not line.strip().startswith('#')]
 
           with urllib.request.urlopen(os.environ['SOURCE'], timeout=30) as r:
               days = json.load(r)['fact']['data']
@@ -54,49 +55,67 @@ jobs:
               return ', '.join(out) or 'без відключень'
 
           today = dt.datetime.now(kyiv).date()
-          new = {}
-          for ts, groups in days.items():
-              day = dt.datetime.fromtimestamp(int(ts), kyiv).date()
-              hours = groups.get('GPV' + queue)
-              if day >= today and hours:
-                  new[day.isoformat()] = off_times(hours)
-
           try:
               with open('state.json', encoding='utf-8') as f:
-                  old = json.load(f)
+                  state = json.load(f)
           except (FileNotFoundError, ValueError):
-              old = {}
+              state = {}
+          # стан старого формату (дата -> графік) належав черзі 4.2
+          if any('-' in k for k in state):
+              state = {'4.2': state}
 
-          lines = []
-          for day, text in sorted(new.items()):
-              if old.get(day) != text:
-                  label = f'{day[8:]}.{day[5:7]}'
-                  note = f' (було: {old[day]})' if day in old else ''
-                  lines.append(f'{label}: {text}{note}')
+          errors = []
+          for line in channels:
+              if len(line) != 2:
+                  errors.append(f'Незрозумілий рядок: {line}')
+                  continue
+              queue, chat = line
+              new = {}
+              for ts, groups in days.items():
+                  day = dt.datetime.fromtimestamp(int(ts), kyiv).date()
+                  hours = groups.get('GPV' + queue)
+                  if day >= today and hours:
+                      new[day.isoformat()] = off_times(hours)
+              if not new:
+                  print(f'Черга {queue}: немає даних')
+                  continue
+              old = state.get(queue, {})
 
-          if os.environ['TEST'] == 'true' and new:
-              lines = [f'{d[8:]}.{d[5:7]}: {t}' for d, t in sorted(new.items())]
+              lines = []
+              for day, text in sorted(new.items()):
+                  changed = old.get(day) != text
+                  if changed or os.environ['TEST'] == 'true':
+                      note = f' (було: {old[day]})' if changed and day in old else ''
+                      lines.append(f'{day[8:]}.{day[5:7]}: {text}{note}')
 
-          if lines:
-              message = '\n'.join([f'💡 Графік відключень, черга {queue}', *lines,
-                                   'https://siroganai.github.io/Switlo/'])
-              req = urllib.request.Request(
-                  f'https://api.telegram.org/bot{token}/sendMessage',
-                  json.dumps({'chat_id': chat, 'text': message}).encode(),
-                  {'Content-Type': 'application/json'})
-              try:
-                  urllib.request.urlopen(req, timeout=30).close()
-              except urllib.error.HTTPError as e:
-                  raise SystemExit(f'Telegram відповів: {e.code} {e.read().decode()}')
+              if lines:
+                  message = '\n'.join([
+                      f'💡 Графік відключень, черга {queue}', *lines,
+                      f'https://siroganai.github.io/Switlo/?region=vinnytsia&queue={queue}'])
+                  req = urllib.request.Request(
+                      f'https://api.telegram.org/bot{token}/sendMessage',
+                      json.dumps({'chat_id': chat, 'text': message}).encode(),
+                      {'Content-Type': 'application/json'})
+                  try:
+                      urllib.request.urlopen(req, timeout=30).close()
+                  except urllib.error.HTTPError as e:
+                      errors.append(f'{queue} {chat}: {e.code} {e.read().decode()}')
+                      continue  # стан не оновлюємо, спробуємо наступного разу
 
-          keep = {d: t for d, t in old.items() if d >= today.isoformat()}
-          keep.update(new)
+              keep = {d: t for d, t in old.items() if d >= today.isoformat()}
+              keep.update(new)
+              state[queue] = keep
+              print(f'Черга {queue}:', 'надіслано' if lines else 'без змін', lines)
+
           with open('state.json', 'w', encoding='utf-8') as f:
-              json.dump(keep, f, ensure_ascii=False, indent=1, sort_keys=True)
-          print('Надіслано:' if lines else 'Без змін', lines)
+              json.dump(state, f, ensure_ascii=False, indent=1, sort_keys=True)
+          if errors:
+              raise SystemExit('\n'.join(errors))
           PY
       - name: Зберегти стан
+        if: always()
         run: |
+          [ -f state.json ] || exit 0
           git add state.json
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
