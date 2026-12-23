@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Світло</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0d5bbb">
+<style>
+:root,[data-theme=light]{--bg:#f3f4f6;--card:#fff;--text:#17202a;--muted:#667085;--line:#e4e7ec;--on:#c7ebd1;--off:#e5534b;--maybe:#f5c451;--accent:#2563eb;--unk:#e4e7ec}
+[data-theme=dark]{--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#8b949e;--line:#30363d;--on:#1f6f3a;--off:#da3633;--maybe:#bb8009;--accent:#58a6ff;--unk:#30363d}
+[data-theme=flag]{--bg:#0a4a99;--card:#0d5bbb;--text:#fff;--muted:#cfe0ff;--line:#3b7fd4;--on:#ffd500;--off:#08203f;--maybe:#ff9f1c;--accent:#ffd500;--unk:#3b7fd4}
+[data-theme=neon]{--bg:#0b0618;--card:#150d2b;--text:#f4eaff;--muted:#a99cc7;--line:#38246b;--on:#00e5a0;--off:#ff2e88;--maybe:#ffd23f;--accent:#00d9ff;--unk:#38246b}
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif}
+.w{max-width:440px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+header{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+h1{font-size:17px;margin:0}
+.m{color:var(--muted);font-size:12px}
+input,.btn{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;font:inherit}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.pick select{flex:1;min-width:0}
+.pick input{flex:1;min-width:0}
+#hints{list-style:none;margin:4px 0 0;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#hints button{display:block;width:100%;text-align:left;padding:9px;border:0;border-bottom:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;cursor:pointer}
+select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px}
+#now{margin:16px 0;padding:12px;border:2px solid var(--line);border-radius:12px;font-weight:600;font-size:18px}
+#now small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1;padding:7px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--text);cursor:pointer;font:inherit}
+.tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.h{border-radius:7px;overflow:hidden;position:relative;height:38px;display:flex}
+.h i{flex:1;background:var(--unk)}
+.h i.on{background:var(--on)}.h i.off{background:var(--off)}.h i.maybe{background:var(--maybe)}
+.h span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;font-weight:600;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+.h.cur{outline:3px solid var(--accent);outline-offset:1px}
+#list{margin:12px 0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+#warn{color:var(--off);font-size:13px;font-weight:600}
+[data-theme=flag] #warn{color:var(--maybe)}
+footer{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main class="w">
+  <header>
+    <div><h1 id="title">Черга</h1><div class="m" id="sub"></div></div>
+    <select id="theme" aria-label="Тема оформлення">
+      <option value="auto">Авто</option><option value="light">Світла</option><option value="dark">Темна</option>
+      <option value="flag">Синьо-жовта</option><option value="neon">Неон</option>
+    </select>
+  </header>
+  <div class="pick">
+    <select id="place" aria-label="Мої адреси"></select>
+    <button class="btn" id="del" type="button" title="Видалити адресу">✕</button>
+  </div>
+  <div class="pick">
+    <select id="region" aria-label="Область"></select>
+    <select id="queue" aria-label="Черга"></select>
+  </div>
+  <div class="pick">
+    <input id="name" placeholder="Адреса, напр. вул. Гната Юри, 7" aria-label="Адреса для збереження" autocomplete="off">
+    <button class="btn" id="save" type="button">Зберегти</button>
+  </div>
+  <ul id="hints" hidden></ul>
+  <div id="now" aria-live="polite">Завантаження…</div>
+  <div class="tabs"><button id="d0" aria-pressed="true">Сьогодні</button><button id="d1" aria-pressed="false">Завтра</button></div>
+  <div class="grid" id="grid"></div>
+  <div id="list"></div>
+  <div class="legend"><span><b style="background:var(--on)"></b>є світло</span><span><b style="background:var(--off)"></b>відключення</span><span><b style="background:var(--maybe)"></b>можливе</span></div>
+  <footer class="m">
+    <div>Версія 3</div>
+    <div id="warn"></div>
+    <div id="upd"></div>
+    Неофіційні дані. Це плановий графік, аварійні відключення тут можуть не відображатися.
+    Підказки адрес: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, Photon.<br>
+    <a id="check" href="https://disconnection.voe.com.ua/" target="_blank" rel="noopener">Перевірити на сайті ВОЕ</a>
+  </footer>
+</main>
+<script>
+const GH='https://raw.githubusercontent.com/';
+const O=f=>GH+'oldevnet/eos_ua/main/data/'+f+'.json';
+const Y=f=>GH+'yaroslav2901/OE_OUTAGE_DATA/main/data/'+f+'.json';
+const B=f=>GH+'Baskerville42/outage-data-ua/main/data/'+f+'.json';
+/* код: [назва, основне джерело, резервне...] */
+const REGIONS={
+ vinnytsia:['Вінницька',O('Vinnytsiaoblenerho'),GH+'vn-progr/gpv-voe-vinnytsia/main/data/Vinnytsiaoblenerho.json'],
+ volyn:['Волинська',O('Volynoblenerho')],
+ dnipro:['Дніпропетровська',B('dnipro')],
+ zhytomyr:['Житомирська',Y('Zhytomyroblenergo')],
+ zakarpattia:['Закарпатська',Y('Zakarpattiaoblenerho')],
+ zaporizhzhia:['Запорізька',Y('Zaporizhzhiaoblenergo')],
+ if:['Івано-Франківська',Y('Prykarpattiaoblenerho')],
+ kyiv:['м. Київ',B('kyiv')],
+ 'kyiv-region':['Київська',B('kyiv-region')],
+ kirovohrad:['Кіровоградська',O('Kirovohradoblenerho')],
+ lviv:['Львівська',Y('Lvivoblenerho')],
+ mykolaiv:['Миколаївська',O('Mykolaivoblenerho')],
+ odesa:['Одеська',B('odesa')],
+ poltava:['Полтавська',Y('Poltavaoblenergo')],
+ rivne:['Рівненська',Y('Rivneoblenergo')],
+ sumy:['Сумська',O('Sumyoblenerho')],
+ ternopil:['Тернопільська',Y('Ternopiloblenerho')],
+ kharkiv:['Харківська',Y('Kharkivoblenerho')],
+ khmelnytskyi:['Хмельницька',Y('Khmelnytskoblenerho')],
+ cherkasy:['Черкаська',Y('Cherkasyoblenergo')],
+ chernihiv:['Чернігівська',Y('Chernihivoblenergo')]};
+const DEFAULT={name:'вул. Гната Юри, 7',region:'vinnytsia',queue:'4.2'};
+const $=id=>document.getElementById(id);
+
+/* теми: ?theme=dark у посиланні або вибір у списку */
+const dark=matchMedia('(prefers-color-scheme: dark)');
+let theme=new URLSearchParams(location.search).get('theme');
+try{theme=theme||localStorage.getItem('theme')}catch(e){}
+if(![...$('theme').options].some(o=>o.value===theme))theme='auto';
+function applyTheme(){document.documentElement.dataset.theme=theme==='auto'?(dark.matches?'dark':'light'):theme}
+$('theme').value=theme;applyTheme();
+dark.addEventListener('change',applyTheme);
+$('theme').onchange=e=>{theme=e.target.value;applyTheme();try{localStorage.setItem('theme',theme)}catch(x){}};
+
+/* час за Києвом */
+const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function kyiv(date){const p={};fmt.formatToParts(date).forEach(x=>p[x.type]=x.value);return{date:`${p.year}-${p.month}-${p.day}`,min:+p.hour*60 + +p.minute}}
+function dayKey(offset){const d=new Date(kyiv(new Date()).date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10)}
+
+/* 48 півгодин: on / off / maybe / unk */
+const MAP={yes:['on','on'],no:['off','off'],maybe:['maybe','maybe'],first:['off','on'],second:['on','off'],mfirst:['maybe','on'],msecond:['on','maybe']};
+function slots(data,offset){
+  const days=data?.fact?.data||{};
+  const ts=Object.keys(days).find(t=>kyiv(new Date(t*1000)).date===dayKey(offset));
+  const q=ts&&days[ts]['GPV'+cur.queue];
+  if(!q)return null;
+  const out=[];
+  for(let h=1;h<=24;h++)out.push(...(MAP[q[h]]||['unk','unk']));
+  return out;
+}
+const hm=i=>String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00');
+function ranges(s){
+  const r=[];
+  s.forEach((v,i)=>{const last=r[r.length-1];if(last&&last.v===v)last.b=i+1;else r.push({v,a:i,b:i+1})});
+  return r;
+}
+const dur=m=>(m>=60?Math.floor(m/60)+' год ':'')+(m%60)+' хв';
+const NAME={on:'Світло є',off:'Відключення',maybe:'Можливе відключення',unk:'Немає даних'};
+
+let data=null,day=0,failed=false,backup=false,seq=0;
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+const valid=p=>p&&REGIONS[p.region]&&/^\d+(\.\d+)?$/.test(p.queue);
+let places=[].concat(store('places')||[DEFAULT]).filter(valid);
+const qs=new URLSearchParams(location.search);
+let cur={region:qs.get('region'),queue:qs.get('queue'),name:''};
+if(!valid(cur))cur=store('cur');
+if(!valid(cur))cur={...DEFAULT};
+for(const [k,v] of Object.entries(REGIONS))$('region').add(new Option(v[0],k));
+
+function queues(){
+  const set=new Set();
+  Object.values(data?.fact?.data||{}).forEach(d=>Object.keys(d).forEach(k=>set.add(k.replace('GPV',''))));
+  return [...set].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+}
+function controls(){
+  const list=queues();
+  $('queue').replaceChildren(...(list.length?list:[cur.queue]).map(q=>new Option('Черга '+q,q)));
+  if(list.length&&!list.includes(cur.queue))cur.queue=list[0];
+  $('queue').value=cur.queue;$('region').value=cur.region;
+  const i=places.findIndex(p=>p.region===cur.region&&p.queue===cur.queue&&p.name===cur.name);
+  $('place').replaceChildren(new Option('Мої адреси…',-1),...places.map((p,n)=>new Option(`${p.name} (${p.queue})`,n)));
+  $('place').value=i;$('del').disabled=i<0;
+  const place=REGIONS[cur.region][0]+(cur.region==='kyiv'?'':' область');
+  $('title').textContent='Черга '+cur.queue;
+  $('sub').textContent=(cur.name?cur.name+' · ':'')+place;
+  $('check').hidden=cur.region!=='vinnytsia';
+}
+function select(next){
+  const reload=next.region!==cur.region;
+  cur={...next};
+  if(reload){data=null;failed=false;$('upd').textContent=$('warn').textContent=''}
+  controls();store('cur',cur);render();
+  if(reload)load();
+}
+$('region').onchange=e=>select({region:e.target.value,queue:cur.queue,name:''});
+$('queue').onchange=e=>select({region:cur.region,queue:e.target.value,name:''});
+$('place').onchange=e=>{if(places[e.target.value])select(places[e.target.value])};
+$('save').onclick=()=>{
+  const name=$('name').value.trim();
+  if(!name){$('name').focus();return}
+  places=places.filter(p=>p.name!==name).concat({name,region:cur.region,queue:cur.queue});
+  store('places',places);$('name').value='';select({...cur,name});
+};
+$('del').onclick=()=>{
+  places.splice(+$('place').value,1);store('places',places);select({...cur,name:''});
+};
+function render(){
+  const s=data&&slots(data,day), today=data&&slots(data,0), now=kyiv(new Date()).min;
+  $('d0').setAttribute('aria-pressed',day===0);$('d1').setAttribute('aria-pressed',day===1);
+  $('grid').innerHTML='';
+  if(s)for(let h=0;h<24;h++){
+    const el=document.createElement('div');
+    el.className='h'+(day===0&&Math.floor(now/60)===h?' cur':'');
+    el.innerHTML=`<i class="${s[2*h]}"></i><i class="${s[2*h+1]}"></i><span>${String(h).padStart(2,'0')}</span>`;
+    el.title=`${hm(2*h)}–${hm(2*h+2)}: ${NAME[s[2*h]]} / ${NAME[s[2*h+1]]}`;
+    $('grid').appendChild(el);
+  }
+  if(!s)$('list').textContent=data?(day?'Графік на завтра ще не опубліковано.':'Графіка на сьогодні в джерелі немає.'):'';
+  else{
+    const off=ranges(s).filter(r=>r.v==='off'||r.v==='maybe');
+    $('list').textContent=off.length?off.map(r=>`${hm(r.a)}–${hm(r.b)}${r.v==='maybe'?' (можливо)':''}`).join(', '):(s.includes('unk')?'Дані неповні.':'Відключень не заплановано.');
+  }
+  if(!today){$('now').textContent=data?'Немає даних на сьогодні':(failed?'Не вдалося завантажити дані':'Завантаження…');return}
+  const all=today.concat(slots(data,1)||[]), i=Math.floor(now/30), v=all[i];
+  let j=i;while(j<all.length&&all[j]===v)j++;
+  const next=j<all.length&&all[j]!=='unk'
+    ?`${NAME[all[j]]} о ${hm(j%48)}${j>=48?' завтра':''}, через ${dur(j*30-now)}`
+    :'Подальших змін у графіку поки немає';
+  $('now').innerHTML=`${{on:'💡',off:'🕯️',maybe:'⚠️',unk:'❔'}[v]} За графіком: ${NAME[v].toLowerCase()}<small>${next}</small>`;
+}
+
+const stamp=d=>{
+  const m=/(\d\d)\.(\d\d)\.(\d{4})\s+(\d\d):(\d\d)/.exec(d?.fact?.update||'');
+  if(m)return Date.parse(`${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:00+02:00`);
+  return Date.parse(String(d?.lastUpdated||'').replace(/(\+\d\d:\d\d)Z$/,'$1'))||0;
+};
+async function load(){
+  const my=++seq;
+  const got=(await Promise.allSettled(REGIONS[cur.region].slice(1).map(async u=>{
+    const r=await fetch(u,{cache:'no-store'});
+    if(!r.ok)throw new Error(r.status);
+    return r.json();
+  })));
+  if(my!==seq)return;
+  /* порядок джерел = пріоритет: резервне лише коли в основному немає графіка на сьогодні.
+     Час оновлення не порівнюємо: резервне може бути «свіжим», але порожнім. */
+  const ok=got.map((x,i)=>({x,i})).filter(o=>o.x.status==='fulfilled');
+  const pick=ok.find(o=>slots(o.x.value,0))||ok[0];
+  failed=!pick;
+  if(pick){data=pick.x.value;backup=pick.i>0}
+  const t=data?stamp(data):0;
+  $('upd').textContent=t?'Дані оновлено: '+new Date(t).toLocaleString('uk-UA',{timeZone:'Europe/Kyiv'}):'';
+  $('warn').textContent=failed?'Немає зв’язку з джерелом даних.':(backup?'Увага: основне джерело недоступне, резервне може не показувати відключення. Звірте з сайтом ВОЕ.':t&&Date.now()-t>24*36e5?'Увага: дані старші за добу.':'');
+  controls();store('cur',cur);render();
+}
+/* підказки адрес (OpenStreetMap через Photon); чергу вони не визначають */
+const CENTER={vinnytsia:[49.23,28.47],volyn:[50.75,25.34],dnipro:[48.46,35.04],zhytomyr:[50.25,28.66],zakarpattia:[48.62,22.29],zaporizhzhia:[47.84,35.14],if:[48.92,24.71],kyiv:[50.45,30.52],'kyiv-region':[50.05,30.5],kirovohrad:[48.51,32.26],lviv:[49.84,24.03],mykolaiv:[46.97,31.99],odesa:[46.48,30.73],poltava:[49.59,34.55],rivne:[50.62,26.25],sumy:[50.91,34.8],ternopil:[49.55,25.59],kharkiv:[49.99,36.23],khmelnytskyi:[49.42,26.99],cherkasy:[49.44,32.06],chernihiv:[51.5,31.29]};
+let timer,ask=0;
+const closeHints=()=>{clearTimeout(timer);ask++;$('hints').hidden=true};
+function label(p){
+  const street=p.street||p.name, house=p.housenumber;
+  return [...new Set([street,house,p.city].filter(Boolean))].join(', ');
+}
+function note(t){
+  const li=document.createElement('li');li.className='m';li.style.padding='9px';li.textContent=t;
+  $('hints').replaceChildren(li);$('hints').hidden=false;
+}
+async function suggest(q){
+  const my=++ask,[lat,lon]=CENTER[cur.region];
+  note('Шукаю…');
+  try{
+    const r=await fetch('https://photon.komoot.io/api/?'+new URLSearchParams({q,lat,lon,limit:40,bbox:[lon-1.8,lat-1.2,lon+1.8,lat+1.2].map(n=>n.toFixed(2)).join()})+'&layer=street&layer=house');
+    if(!r.ok)throw new Error('код '+r.status);
+    const all=(await r.json()).features.map(f=>f.properties);
+    if(my!==ask)return;
+    const oblast=REGIONS[cur.region][0];
+    const list=[...new Set(all.filter(p=>p.countrycode==='UA'&&(cur.region==='kyiv'?[p.city,p.state,p.name].includes('Київ'):(p.state||'').startsWith(oblast))).map(label))].slice(0,6);
+    $('hints').replaceChildren(...list.map(t=>{
+      const li=document.createElement('li'),b=document.createElement('button');
+      b.type='button';b.textContent=t;
+      b.onclick=()=>{$('name').value=t;closeHints()};
+      li.append(b);return li;
+    }));
+    if(list.length)$('hints').hidden=false;else note('Нічого не знайдено. Введіть ще кілька літер або впишіть адресу вручну.');
+  }catch(e){if(my===ask)note('Підказки недоступні ('+e.message+').')}
+}
+$('name').oninput=e=>{
+  const q=e.target.value.trim();
+  closeHints();
+  if(q)timer=setTimeout(suggest,350,q);
+};
+$('name').onkeydown=e=>{if(e.key==='Escape')closeHints()};
+$('save').addEventListener('click',closeHints);
+
+$('d0').onclick=()=>{day=0;render()};
+$('d1').onclick=()=>{day=1;render()};
+controls();render();load();
+setInterval(load,10*60e3);
+setInterval(render,30e3);
+</script>
+</body>
+</html>
