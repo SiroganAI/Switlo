@@ -21,6 +21,7 @@ jobs:
           # один рядок на канал: черга і публічне ім'я каналу
           CHANNELS: |
             4.2 @Push_Svitlo
+            5.1 @Push_Svitlo_11
           SOURCE: https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Vinnytsiaoblenerho.json
           TEST: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
