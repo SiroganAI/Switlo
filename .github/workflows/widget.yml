@@ -366,4 +366,4 @@ jobs:
         run: |
           cp build/outputs/apk/debug/svitlo-debug.apk svitlo.apk
           gh release delete widget --repo "$REPO" --yes --cleanup-tag || true
-          gh release create widget svitlo.apk --repo "$REPO" --title "Віджет Світло" --notes "Встановіть svitlo.apk
+          gh release create widget svitlo.apk --repo "$REPO" --title "Віджет Світло" --notes "Встановіть svitlo.apk на Android"
