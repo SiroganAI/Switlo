@@ -29,7 +29,7 @@ jobs:
           android {
             namespace 'ua.svitlo'
             compileSdk 34
-            defaultConfig { applicationId 'ua.svitlo'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'ua.svitlo'; minSdk 26; targetSdk 34; versionCode 2; versionName '1.1' }
             compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
           END
@@ -37,6 +37,7 @@ jobs:
           cat > src/main/AndroidManifest.xml <<'END'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
             <application android:label="Світло" android:icon="@drawable/icon">
               <activity android:name=".Config" android:exported="true" android:theme="@android:style/Theme.DeviceDefault">
                 <intent-filter>
@@ -95,6 +96,12 @@ jobs:
             <path android:fillColor="#FFD500" android:pathData="M56,16L30,55H47L42,84L70,43H52z"/>
           </vector>
           END
+          mkdir -p src/main/res/drawable
+          cat > src/main/res/drawable/ic_note.xml <<'END'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+            <path android:fillColor="#FFFFFF" android:pathData="M60,4L20,58H46L38,96L80,40H54z"/>
+          </vector>
+          END
           mkdir -p src/main/java/ua/svitlo
           cat > src/main/java/ua/svitlo/Config.java <<'END'
           package ua.svitlo;
@@ -103,7 +110,11 @@ jobs:
           import android.app.AlertDialog;
           import android.appwidget.AppWidgetManager;
           import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
           import android.widget.TextView;
 
           public class Config extends Activity {
@@ -112,13 +123,24 @@ jobs:
 
             @Override protected void onCreate(Bundle b) {
               super.onCreate(b);
+              if (Build.VERSION.SDK_INT >= 33
+                  && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+              }
               int id = getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0);
               if (id == 0) {
                 TextView t = new TextView(this);
                 t.setPadding(60, 120, 60, 60);
                 t.setTextSize(18);
                 t.setText("Щоб додати віджет: затисніть порожнє місце на робочому столі → Віджети → Світло.");
-                setContentView(t);
+                Button test = new Button(this);
+                test.setText("Тестове сповіщення");
+                test.setOnClickListener(x -> Widget.notice(this, "4.2", "Сповіщення працюють"));
+                LinearLayout box = new LinearLayout(this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.addView(t);
+                box.addView(test);
+                setContentView(box);
                 return;
               }
               setResult(RESULT_CANCELED, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id));
@@ -141,6 +163,9 @@ jobs:
           cat > src/main/java/ua/svitlo/Widget.java <<'END'
           package ua.svitlo;
 
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
           import android.app.PendingIntent;
           import android.appwidget.AppWidgetManager;
           import android.appwidget.AppWidgetProvider;
@@ -161,8 +186,10 @@ jobs:
           import java.time.ZoneId;
           import java.time.ZonedDateTime;
           import java.util.ArrayList;
+          import java.util.HashSet;
           import java.util.Iterator;
           import java.util.List;
+          import java.util.Set;
           import org.json.JSONObject;
 
           public class Widget extends AppWidgetProvider {
@@ -184,11 +211,54 @@ jobs:
                   new JSONObject(json).getJSONObject("fact");
                   p.edit().putString("json", json).apply();
                 } catch (Exception e) { offline = true; }
+                if (!offline) {
+                  Set<String> queues = new HashSet<>();
+                  for (int id : ids) queues.add(p.getString("q" + id, "4.2"));
+                  for (String q : queues) {
+                    try { check(c, p, q); } catch (Exception e) { }
+                  }
+                }
                 for (int id : ids) {
                   try { m.updateAppWidget(id, draw(c, p, id, offline)); } catch (Exception e) { }
                 }
                 pending.finish();
               }).start();
+            }
+
+            /* порівнює графік із попереднім і показує сповіщення про зміни */
+            static synchronized void check(Context c, SharedPreferences p, String queue) throws Exception {
+              JSONObject data = new JSONObject(p.getString("json", null));
+              LocalDate now = LocalDate.now(KYIV);
+              boolean known = p.getBoolean("seen" + queue, false);
+              List<String> changes = new ArrayList<>();
+              SharedPreferences.Editor edit = p.edit();
+              for (LocalDate date : new LocalDate[]{now, now.plusDays(1)}) {
+                boolean[] off = day(data, date, queue);
+                if (off == null) continue;
+                String text = intervals(off);
+                String key = "n" + queue + "_" + date;
+                if (known && !text.equals(p.getString(key, null))) {
+                  changes.add((date.equals(now) ? "Сьогодні: " : "Завтра: ") + text);
+                }
+                edit.putString(key, text).putBoolean("seen" + queue, true);
+              }
+              edit.apply();
+              if (!changes.isEmpty()) notice(c, queue, String.join("\n", changes));
+            }
+
+            static void notice(Context c, String queue, String text) {
+              NotificationManager m = c.getSystemService(NotificationManager.class);
+              m.createNotificationChannel(new NotificationChannel("changes", "Зміни графіка", NotificationManager.IMPORTANCE_HIGH));
+              Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://siroganai.github.io/Switlo/?region=vinnytsia&queue=" + queue));
+              int n = (int) (Float.parseFloat(queue) * 10);
+              m.notify(n, new Notification.Builder(c, "changes")
+                .setSmallIcon(R.drawable.ic_note)
+                .setContentTitle("Графік змінився, черга " + queue)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(PendingIntent.getActivity(c, n, web, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true)
+                .build());
             }
 
             static String download() throws Exception {
@@ -296,4 +366,4 @@ jobs:
         run: |
           cp build/outputs/apk/debug/svitlo-debug.apk svitlo.apk
           gh release delete widget --repo "$REPO" --yes --cleanup-tag || true
-          gh release create widget svitlo.apk --repo "$REPO" --title "Віджет Світло" --notes "Встановіть svitlo.apk на Android"
+          gh release create widget svitlo.apk --repo "$REPO" --title "Віджет Світло" --notes "Встановіть svitlo.apk
