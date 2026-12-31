@@ -350,8 +350,7 @@ jobs:
                 boolean[] off = new boolean[48];
                 for (int h = 0; h < 24; h++) {
                   String v = hours.optString(String.valueOf(h + 1), "yes");
-                  boolean both = v.equals("no")
- || v.equals("maybe");
+                  boolean both = v.equals("no") || v.equals("maybe");
                   off[2 * h] = both || v.equals("first") || v.equals("mfirst");
                   off[2 * h + 1] = both || v.equals("second") || v.equals("msecond");
                 }
