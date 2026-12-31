@@ -29,7 +29,7 @@ jobs:
           android {
             namespace 'ua.svitlo'
             compileSdk 34
-            defaultConfig { applicationId 'ua.svitlo'; minSdk 26; targetSdk 34; versionCode 3; versionName '1.2' }
+            defaultConfig { applicationId 'ua.svitlo'; minSdk 26; targetSdk 34; versionCode 4; versionName '1.3' }
             compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
           END
@@ -71,7 +71,10 @@ jobs:
             <ImageView android:id="@+id/bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/bg_dark" android:importantForAccessibility="no"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
               android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp">
-              <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textColor="#99A2AD"/>
+              <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textColor="#99A2AD"/>
+                <TextClock android:id="@+id/clock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:textSize="28sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
+              </LinearLayout>
               <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="18sp" android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:textColor="#FFFFFF" android:text="Завантаження…"/>
               <ImageView android:id="@+id/bar" android:layout_width="match_parent" android:layout_height="30dp" android:layout_marginTop="4dp" android:scaleType="fitXY" android:contentDescription="Графік за годинами"/>
               <TextView android:id="@+id/times" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF"/>
@@ -243,7 +246,7 @@ jobs:
                 try {
                   String json = download();
                   new JSONObject(json).getJSONObject("fact");
-                  p.edit().putString("json", json).apply();
+                  p.edit().putString("json", json).putLong("fetched", System.currentTimeMillis()).apply();
                 } catch (Exception e) { offline = true; }
                 if (!offline) {
                   Set<String> queues = new HashSet<>();
@@ -347,7 +350,8 @@ jobs:
                 boolean[] off = new boolean[48];
                 for (int h = 0; h < 24; h++) {
                   String v = hours.optString(String.valueOf(h + 1), "yes");
-                  boolean both = v.equals("no") || v.equals("maybe");
+                  boolean both = v.equals("no")
+ || v.equals("maybe");
                   off[2 * h] = both || v.equals("first") || v.equals("mfirst");
                   off[2 * h + 1] = both || v.equals("second") || v.equals("msecond");
                 }
@@ -360,7 +364,7 @@ jobs:
 
             static String intervals(boolean[] off) {
               List<String> out = new ArrayList<>();
-              for (int i =0; i < 48; i++) {
+              for (int i = 0; i < 48; i++) {
                 if (!off[i]) continue;
                 int start = i;
                 while (i < 48 && off[i]) i++;
@@ -378,7 +382,7 @@ jobs:
 
               RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
               v.setImageViewBitmap(R.id.bg, background(c, p, id));
-              for (int view : new int[]{R.id.status, R.id.times}) v.setTextColor(view, text);
+              for (int view : new int[]{R.id.status, R.id.times, R.id.clock}) v.setTextColor(view, text);
               for (int view : new int[]{R.id.title, R.id.updated}) v.setTextColor(view, muted);
               v.setTextViewText(R.id.title, "Черга " + queue + "   ⚙");
 
@@ -409,8 +413,11 @@ jobs:
                 canvas.drawRect(slot * 10 + 3, 0, slot * 10 + 7, 60, paint);
               }
               v.setImageViewBitmap(R.id.bar, bar);
-              v.setTextViewText(R.id.updated, (offline ? "Немає зв’язку · " : "") + "станом на "
-                + String.format("%02d:%02d", now.getHour(), now.getMinute()) + " · ↻ оновити");
+              long fetched = p.getLong("fetched", 0);
+              ZonedDateTime at = Instant.ofEpochMilli(fetched).atZone(KYIV);
+              v.setTextViewText(R.id.updated, (offline ? "Немає зв’язку · " : "")
+                + (fetched == 0 ? "даних ще немає" : String.format("дані на %02d:%02d", at.getHour(), at.getMinute()))
+                + " · ↻ оновити");
 
               int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
               Intent settings = new Intent(c, Config.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
@@ -432,4 +439,4 @@ jobs:
           cp build/outputs/apk/debug/svitlo-debug.apk svitlo.apk
           gh release delete widget --repo "$REPO" --yes --cleanup-tag || true
           gh release create widget svitlo.apk --repo "$REPO" --title "Віджет Світло" --notes "Встановіть svitlo.apk на Android"
-# кінець файлу
+# кінець файлу         
